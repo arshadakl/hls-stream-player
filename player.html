@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>HLS Stream Player</title>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.15/dist/hls.min.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: Segoe UI, Arial, sans-serif;
+    background: #121212;
+    color: #eee;
+    margin: 0;
+    padding: 20px;
+  }
+  h1 { text-align: center; font-size: 22px; margin-bottom: 20px; }
+  .tabs { display: flex; justify-content: center; gap: 10px; margin-bottom: 20px; }
+  .tab-btn {
+    padding: 10px 20px; border: none; border-radius: 6px;
+    background: #2a2a2a; color: #ccc; cursor: pointer; font-size: 14px;
+  }
+  .tab-btn.active { background: #3a7bd5; color: #fff; }
+  .panel { display: none; max-width: 900px; margin: 0 auto; }
+  .panel.active { display: block; }
+  label { display: block; margin: 10px 0 4px; font-size: 13px; color: #aaa; }
+  input[type=text] {
+    width: 100%; padding: 8px; border-radius: 4px; border: 1px solid #444;
+    background: #1e1e1e; color: #eee; font-size: 13px;
+  }
+  button.load {
+    margin-top: 14px; padding: 10px 18px; border: none; border-radius: 6px;
+    background: #3a7bd5; color: #fff; cursor: pointer; font-size: 14px;
+  }
+  button.load:hover { background: #2f65b0; }
+  video { width: 100%; margin-top: 16px; background: #000; border-radius: 6px; }
+  .status { margin-top: 8px; font-size: 12px; color: #888; min-height: 18px; }
+  .hint { font-size: 12px; color: #777; margin-top: 6px; }
+</style>
+</head>
+<body>
+
+<h1>HLS Stream Player</h1>
+
+<div class="tabs">
+  <button class="tab-btn active" data-tab="single">Single URL (video+audio)</button>
+  <button class="tab-btn" data-tab="dual">Dual URL (video + audio separate)</button>
+</div>
+
+<div class="panel active" id="single">
+  <label>HLS URL (.m3u8 master or variant playlist)</label>
+  <input type="text" id="singleUrl" placeholder="https://.../index720highp/720highp.m3u8">
+  <button class="load" onclick="loadSingle()">Load & Play</button>
+  <div class="status" id="singleStatus"></div>
+  <video id="singleVideo" controls playsinline></video>
+</div>
+
+<div class="panel" id="dual">
+  <label>Video-only HLS URL</label>
+  <input type="text" id="videoUrl" placeholder="https://.../index720highp/720highp.m3u8">
+  <label>Audio-only HLS URL</label>
+  <input type="text" id="audioUrl" placeholder="https://.../indexEnglish/English.m3u8">
+  <button class="load" onclick="loadDual()">Load & Play Together</button>
+  <div class="status" id="dualStatus"></div>
+  <div class="hint">Video plays with sound muted from its own track; separate audio element is synced to it automatically.</div>
+  <video id="dualVideo" controls playsinline></video>
+  <audio id="dualAudio"></audio>
+</div>
+
+<script>
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById(btn.dataset.tab).classList.add('active');
+    stopAll();
+  };
+});
+
+let singleHls = null, videoHls = null, audioHls = null;
+let syncInterval = null;
+
+function stopAll() {
+  if (singleHls) { singleHls.destroy(); singleHls = null; }
+  if (videoHls) { videoHls.destroy(); videoHls = null; }
+  if (audioHls) { audioHls.destroy(); audioHls = null; }
+  if (syncInterval) { clearInterval(syncInterval); syncInterval = null; }
+  [document.getElementById('singleVideo'), document.getElementById('dualVideo'), document.getElementById('dualAudio')]
+    .forEach(el => { if (el) { el.pause(); el.removeAttribute('src'); el.load(); } });
+}
+
+function safePlay(el) {
+  const p = el.play();
+  if (p && p.catch) {
+    p.catch(() => {
+      // autoplay with sound blocked - retry muted so playback still starts
+      el.muted = true;
+      el.play().catch(err => console.error('Playback blocked:', err));
+    });
+  }
+}
+
+function attach(url, mediaEl, statusEl) {
+  return new Promise((resolve, reject) => {
+    if (Hls.isSupported()) {
+      const hls = new Hls();
+      hls.loadSource(url);
+      hls.attachMedia(mediaEl);
+      hls.on(Hls.Events.MANIFEST_PARSED, () => resolve(hls));
+      hls.on(Hls.Events.ERROR, (evt, data) => {
+        if (data.fatal) {
+          statusEl.textContent = 'Error: ' + data.type + ' - ' + data.details;
+          hls.destroy();
+          reject(data);
+        }
+      });
+    } else if (mediaEl.canPlayType('application/vnd.apple.mpegurl')) {
+      mediaEl.src = url;
+      mediaEl.addEventListener('loadedmetadata', () => resolve(null), { once: true });
+      mediaEl.addEventListener('error', () => {
+        statusEl.textContent = 'Error loading stream.';
+        reject(mediaEl.error);
+      }, { once: true });
+    } else {
+      statusEl.textContent = 'HLS not supported in this browser.';
+      reject('unsupported');
+    }
+  });
+}
+
+async function loadSingle() {
+  const url = document.getElementById('singleUrl').value.trim();
+  const statusEl = document.getElementById('singleStatus');
+  const videoEl = document.getElementById('singleVideo');
+  if (!url) { statusEl.textContent = 'Enter a URL first.'; return; }
+  stopAll();
+  statusEl.textContent = 'Loading...';
+  try {
+    singleHls = await attach(url, videoEl, statusEl);
+    safePlay(videoEl);
+    statusEl.textContent = 'Playing.';
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+async function loadDual() {
+  const vUrl = document.getElementById('videoUrl').value.trim();
+  const aUrl = document.getElementById('audioUrl').value.trim();
+  const statusEl = document.getElementById('dualStatus');
+  const videoEl = document.getElementById('dualVideo');
+  const audioEl = document.getElementById('dualAudio');
+  if (!vUrl || !aUrl) { statusEl.textContent = 'Enter both URLs.'; return; }
+  stopAll();
+  statusEl.textContent = 'Loading...';
+  try {
+    videoHls = await attach(vUrl, videoEl, statusEl);
+    audioHls = await attach(aUrl, audioEl, statusEl);
+
+    videoEl.muted = false;
+    audioEl.muted = false;
+
+    videoEl.currentTime = 0;
+    audioEl.currentTime = 0;
+    safePlay(videoEl);
+    safePlay(audioEl);
+
+    videoEl.onplay = () => safePlay(audioEl);
+    videoEl.onpause = () => audioEl.pause();
+    videoEl.onseeked = () => { audioEl.currentTime = videoEl.currentTime; };
+    videoEl.onvolumechange = () => { audioEl.volume = videoEl.volume; audioEl.muted = videoEl.muted; };
+
+    syncInterval = setInterval(() => {
+      if (!videoEl.paused && Math.abs(videoEl.currentTime - audioEl.currentTime) > 0.3) {
+        audioEl.currentTime = videoEl.currentTime;
+      }
+    }, 1000);
+
+    statusEl.textContent = 'Playing video + audio in sync.';
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+document.getElementById('singleUrl').addEventListener('keydown', e => { if (e.key === 'Enter') loadSingle(); });
+document.getElementById('videoUrl').addEventListener('keydown', e => { if (e.key === 'Enter') loadDual(); });
+document.getElementById('audioUrl').addEventListener('keydown', e => { if (e.key === 'Enter') loadDual(); });
+</script>
+
+</body>
+</html>
