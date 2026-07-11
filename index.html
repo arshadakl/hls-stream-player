@@ -35,6 +35,30 @@
   video { width: 100%; margin-top: 16px; background: #000; border-radius: 6px; }
   .status { margin-top: 8px; font-size: 12px; color: #888; min-height: 18px; }
   .hint { font-size: 12px; color: #777; margin-top: 6px; }
+
+  .saved-section { max-width: 900px; margin: 30px auto 0; }
+  .saved-section h2 { font-size: 16px; color: #ccc; margin-bottom: 10px; }
+  .saved-empty { font-size: 12px; color: #666; }
+  .saved-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+  .saved-item {
+    display: flex; align-items: center; gap: 10px;
+    background: #1e1e1e; border: 1px solid #333; border-radius: 6px; padding: 8px 10px;
+  }
+  .saved-badge {
+    font-size: 11px; padding: 2px 8px; border-radius: 10px; flex-shrink: 0;
+    background: #3a7bd5; color: #fff;
+  }
+  .saved-badge.dual { background: #7b3ad5; }
+  .saved-urls { flex: 1; min-width: 0; font-size: 12px; color: #ccc; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .saved-item button {
+    border: none; border-radius: 4px; padding: 6px 10px; font-size: 12px; cursor: pointer; flex-shrink: 0;
+  }
+  .saved-play { background: #2f9e44; color: #fff; }
+  .saved-play:hover { background: #268038; }
+  .saved-delete { background: #444; color: #ddd; }
+  .saved-delete:hover { background: #c92a2a; color: #fff; }
+  .saved-clear { margin-top: 10px; background: none; border: 1px solid #444; color: #999; padding: 6px 12px; border-radius: 4px; cursor: pointer; font-size: 12px; }
+  .saved-clear:hover { border-color: #c92a2a; color: #c92a2a; }
 </style>
 </head>
 <body>
@@ -64,6 +88,13 @@
   <div class="hint">Video plays with sound muted from its own track; separate audio element is synced to it automatically.</div>
   <video id="dualVideo" controls playsinline></video>
   <audio id="dualAudio"></audio>
+</div>
+
+<div class="saved-section">
+  <h2>Saved Streams</h2>
+  <div id="savedEmpty" class="saved-empty">No saved streams yet. Load a stream to save it automatically.</div>
+  <ul id="savedList" class="saved-list"></ul>
+  <button id="savedClearBtn" class="saved-clear" type="button">Clear all saved streams</button>
 </div>
 
 <script>
@@ -139,6 +170,7 @@ async function loadSingle() {
     singleHls = await attach(url, videoEl, statusEl);
     safePlay(videoEl);
     statusEl.textContent = 'Playing.';
+    saveStream({ type: 'single', url });
   } catch (e) {
     console.error(e);
   }
@@ -177,10 +209,122 @@ async function loadDual() {
     }, 1000);
 
     statusEl.textContent = 'Playing video + audio in sync.';
+    saveStream({ type: 'dual', videoUrl: vUrl, audioUrl: aUrl });
   } catch (e) {
     console.error(e);
   }
 }
+
+function switchTab(tabName) {
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tabName));
+  document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === tabName));
+}
+
+const STORAGE_KEY = 'hlsSavedStreams';
+const MAX_SAVED = 20;
+
+function loadSavedStreams() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    const list = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list) ? list : [];
+  } catch (e) {
+    console.error('Could not read saved streams:', e);
+    return [];
+  }
+}
+
+function persistSavedStreams(list) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+  } catch (e) {
+    console.error('Could not save streams (storage full or unavailable):', e);
+  }
+}
+
+function saveStream(entry) {
+  const list = loadSavedStreams();
+  const isDup = list.findIndex(s =>
+    s.type === entry.type &&
+    (entry.type === 'single' ? s.url === entry.url : s.videoUrl === entry.videoUrl && s.audioUrl === entry.audioUrl)
+  );
+  if (isDup !== -1) list.splice(isDup, 1);
+  list.unshift({ id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())), savedAt: Date.now(), ...entry });
+  if (list.length > MAX_SAVED) list.length = MAX_SAVED;
+  persistSavedStreams(list);
+  renderSavedStreams();
+}
+
+function deleteStream(id) {
+  const list = loadSavedStreams().filter(s => s.id !== id);
+  persistSavedStreams(list);
+  renderSavedStreams();
+}
+
+function truncate(str, max) {
+  return str.length > max ? str.slice(0, max - 1) + '…' : str;
+}
+
+function renderSavedStreams() {
+  const list = loadSavedStreams();
+  const listEl = document.getElementById('savedList');
+  const emptyEl = document.getElementById('savedEmpty');
+  listEl.textContent = '';
+  emptyEl.style.display = list.length ? 'none' : 'block';
+
+  list.forEach(entry => {
+    const li = document.createElement('li');
+    li.className = 'saved-item';
+
+    const badge = document.createElement('span');
+    badge.className = 'saved-badge' + (entry.type === 'dual' ? ' dual' : '');
+    badge.textContent = entry.type === 'dual' ? 'DUAL' : 'SINGLE';
+
+    const urls = document.createElement('span');
+    urls.className = 'saved-urls';
+    urls.title = entry.type === 'dual' ? `${entry.videoUrl}  |  ${entry.audioUrl}` : entry.url;
+    urls.textContent = entry.type === 'dual'
+      ? `${truncate(entry.videoUrl, 45)}  +  ${truncate(entry.audioUrl, 45)}`
+      : truncate(entry.url, 90);
+
+    const playBtn = document.createElement('button');
+    playBtn.className = 'saved-play';
+    playBtn.type = 'button';
+    playBtn.textContent = 'Play';
+    playBtn.onclick = () => playSavedStream(entry);
+
+    const delBtn = document.createElement('button');
+    delBtn.className = 'saved-delete';
+    delBtn.type = 'button';
+    delBtn.textContent = 'Delete';
+    delBtn.onclick = () => deleteStream(entry.id);
+
+    li.append(badge, urls, playBtn, delBtn);
+    listEl.appendChild(li);
+  });
+}
+
+function playSavedStream(entry) {
+  if (entry.type === 'single') {
+    switchTab('single');
+    document.getElementById('singleUrl').value = entry.url;
+    stopAll();
+    loadSingle();
+  } else {
+    switchTab('dual');
+    document.getElementById('videoUrl').value = entry.videoUrl;
+    document.getElementById('audioUrl').value = entry.audioUrl;
+    stopAll();
+    loadDual();
+  }
+}
+
+document.getElementById('savedClearBtn').addEventListener('click', () => {
+  persistSavedStreams([]);
+  renderSavedStreams();
+});
+
+renderSavedStreams();
 
 document.getElementById('singleUrl').addEventListener('keydown', e => { if (e.key === 'Enter') loadSingle(); });
 document.getElementById('videoUrl').addEventListener('keydown', e => { if (e.key === 'Enter') loadDual(); });
