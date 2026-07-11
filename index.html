@@ -152,6 +152,28 @@ function safePlay(el) {
   }
 }
 
+// Chrome/Edge/Firefox pause background-tab video that has no audio track of its
+// own (common for video-only HLS renditions) to save power. We track whether
+// playback was intentionally running and auto-resume it when the tab becomes
+// visible again, without fighting an explicit user pause.
+function trackIntent(el) {
+  el.addEventListener('play', () => { el.dataset.intendedPlaying = '1'; });
+  el.addEventListener('pause', () => {
+    if (!document.hidden) el.dataset.intendedPlaying = '0';
+  });
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  [document.getElementById('singleVideo'), document.getElementById('dualVideo'), document.getElementById('dualAudio')]
+    .forEach(el => {
+      if (el && el.dataset.intendedPlaying === '1' && el.paused) safePlay(el);
+    });
+});
+
+[document.getElementById('singleVideo'), document.getElementById('dualVideo'), document.getElementById('dualAudio')]
+  .forEach(trackIntent);
+
 function attach(url, mediaEl, statusEl) {
   return new Promise((resolve, reject) => {
     if (Hls.isSupported()) {
