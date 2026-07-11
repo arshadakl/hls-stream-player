@@ -32,9 +32,16 @@
     background: #3a7bd5; color: #fff; cursor: pointer; font-size: 14px;
   }
   button.load:hover { background: #2f65b0; }
+  button.secondary { background: #333; color: #ddd; }
+  button.secondary:hover { background: #444; }
+  .btn-row { display: flex; gap: 10px; flex-wrap: wrap; }
   video { width: 100%; margin-top: 16px; background: #000; border-radius: 6px; }
   .status { margin-top: 8px; font-size: 12px; color: #888; min-height: 18px; }
   .hint { font-size: 12px; color: #777; margin-top: 6px; }
+  .upload-row { margin-top: 22px; padding-top: 16px; border-top: 1px solid #2a2a2a; }
+  input[type=file] {
+    display: block; margin-top: 6px; font-size: 12px; color: #ccc;
+  }
 
   .saved-section { max-width: 900px; margin: 30px auto 0; }
   .saved-section h2 { font-size: 16px; color: #ccc; margin-bottom: 10px; }
@@ -73,9 +80,18 @@
 <div class="panel active" id="single">
   <label>HLS URL (.m3u8 master or variant playlist)</label>
   <input type="text" id="singleUrl" placeholder="https://.../index720highp/720highp.m3u8">
-  <button class="load" onclick="loadSingle()">Load & Play</button>
+  <div class="btn-row">
+    <button class="load" onclick="loadSingle()">Load & Play</button>
+    <button class="load secondary" onclick="downloadSingle()">Download .m3u8 (for VLC)</button>
+  </div>
   <div class="status" id="singleStatus"></div>
   <video id="singleVideo" controls playsinline></video>
+
+  <div class="upload-row">
+    <label>Or upload a local .m3u8 file and play it</label>
+    <input type="file" id="m3u8FileInput" accept=".m3u8,application/vnd.apple.mpegurl,audio/x-mpegurl">
+    <button class="load" style="margin-top:10px" onclick="loadUploadedFile()">Play Uploaded File</button>
+  </div>
 </div>
 
 <div class="panel" id="dual">
@@ -83,7 +99,10 @@
   <input type="text" id="videoUrl" placeholder="https://.../index720highp/720highp.m3u8">
   <label>Audio-only HLS URL</label>
   <input type="text" id="audioUrl" placeholder="https://.../indexEnglish/English.m3u8">
-  <button class="load" onclick="loadDual()">Load & Play Together</button>
+  <div class="btn-row">
+    <button class="load" onclick="loadDual()">Load & Play Together</button>
+    <button class="load secondary" onclick="downloadDual()">Download .m3u8 (for VLC)</button>
+  </div>
   <div class="status" id="dualStatus"></div>
   <div class="hint">Video plays with sound muted from its own track; separate audio element is synced to it automatically.</div>
   <video id="dualVideo" controls playsinline></video>
@@ -110,12 +129,14 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
 
 let singleHls = null, videoHls = null, audioHls = null;
 let syncInterval = null;
+let uploadedBlobUrl = null;
 
 function stopAll() {
   if (singleHls) { singleHls.destroy(); singleHls = null; }
   if (videoHls) { videoHls.destroy(); videoHls = null; }
   if (audioHls) { audioHls.destroy(); audioHls = null; }
   if (syncInterval) { clearInterval(syncInterval); syncInterval = null; }
+  if (uploadedBlobUrl) { URL.revokeObjectURL(uploadedBlobUrl); uploadedBlobUrl = null; }
   [document.getElementById('singleVideo'), document.getElementById('dualVideo'), document.getElementById('dualAudio')]
     .forEach(el => { if (el) { el.pause(); el.removeAttribute('src'); el.load(); } });
 }
@@ -210,6 +231,61 @@ async function loadDual() {
 
     statusEl.textContent = 'Playing video + audio in sync.';
     saveStream({ type: 'dual', videoUrl: vUrl, audioUrl: aUrl });
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+function triggerDownload(filename, content) {
+  const blob = new Blob([content], { type: 'application/vnd.apple.mpegurl' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+// Escapes double quotes so a URL can't break out of the URI="..." attribute in the generated playlist.
+function safeUri(url) {
+  return url.replace(/"/g, '%22');
+}
+
+function downloadSingle() {
+  const url = document.getElementById('singleUrl').value.trim();
+  const statusEl = document.getElementById('singleStatus');
+  if (!url) { statusEl.textContent = 'Enter a URL first.'; return; }
+  const content = `#EXTM3U\n#EXT-X-VERSION:3\n\n${url}\n`;
+  triggerDownload('stream.m3u8', content);
+}
+
+function downloadDual() {
+  const vUrl = document.getElementById('videoUrl').value.trim();
+  const aUrl = document.getElementById('audioUrl').value.trim();
+  const statusEl = document.getElementById('dualStatus');
+  if (!vUrl || !aUrl) { statusEl.textContent = 'Enter both URLs first.'; return; }
+  const content = `#EXTM3U\n#EXT-X-VERSION:3\n\n` +
+    `#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="Audio",DEFAULT=YES,AUTOSELECT=YES,URI="${safeUri(aUrl)}"\n\n` +
+    `#EXT-X-STREAM-INF:BANDWIDTH=3000000,RESOLUTION=1280x720,CODECS="avc1.64001F,mp4a.40.2",AUDIO="audio"\n${vUrl}\n`;
+  triggerDownload('stream.m3u8', content);
+}
+
+async function loadUploadedFile() {
+  const fileInput = document.getElementById('m3u8FileInput');
+  const statusEl = document.getElementById('singleStatus');
+  const videoEl = document.getElementById('singleVideo');
+  const file = fileInput.files[0];
+  if (!file) { statusEl.textContent = 'Choose a .m3u8 file first.'; return; }
+  stopAll();
+  statusEl.textContent = 'Loading uploaded file...';
+  try {
+    const text = await file.text();
+    uploadedBlobUrl = URL.createObjectURL(new Blob([text], { type: 'application/vnd.apple.mpegurl' }));
+    singleHls = await attach(uploadedBlobUrl, videoEl, statusEl);
+    safePlay(videoEl);
+    statusEl.textContent = 'Playing uploaded file: ' + file.name;
   } catch (e) {
     console.error(e);
   }
