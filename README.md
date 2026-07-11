@@ -19,7 +19,7 @@ Simple single-file HTML page to play HLS (`.m3u8`) streams in browser, using [hl
 4. Click **Load & Play**.
 5. Loaded streams show up under **Saved Streams** for one-click replay later.
 6. Click **Download .m3u8 (for VLC)** to save a playlist file you can share — recipients open it in VLC to play the same stream(s).
-7. Or use **Play Uploaded File** (Single URL tab) to load and play a `.m3u8` file already on your disk.
+7. Or drag a `.m3u8` file onto the dropzone (Single URL tab) — it plays instantly, nothing is uploaded anywhere.
 
 No install, no build step — just open the file. Requires internet access (hls.js loaded from CDN).
 

@@ -2,127 +2,416 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<title>HLS Stream Player</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>streamHLS — HLS Stream Player</title>
+<meta name="description" content="Load, preview, save, and share HLS (.m3u8) streams. Works with single combined playlists or separate video/audio renditions.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.15/dist/hls.min.js"></script>
 <style>
-  * { box-sizing: border-box; }
-  body {
-    font-family: Segoe UI, Arial, sans-serif;
-    background: #121212;
-    color: #eee;
-    margin: 0;
-    padding: 20px;
-  }
-  h1 { text-align: center; font-size: 22px; margin-bottom: 20px; }
-  .tabs { display: flex; justify-content: center; gap: 10px; margin-bottom: 20px; }
-  .tab-btn {
-    padding: 10px 20px; border: none; border-radius: 6px;
-    background: #2a2a2a; color: #ccc; cursor: pointer; font-size: 14px;
-  }
-  .tab-btn.active { background: #3a7bd5; color: #fff; }
-  .panel { display: none; max-width: 900px; margin: 0 auto; }
-  .panel.active { display: block; }
-  label { display: block; margin: 10px 0 4px; font-size: 13px; color: #aaa; }
-  input[type=text] {
-    width: 100%; padding: 8px; border-radius: 4px; border: 1px solid #444;
-    background: #1e1e1e; color: #eee; font-size: 13px;
-  }
-  button.load {
-    margin-top: 14px; padding: 10px 18px; border: none; border-radius: 6px;
-    background: #3a7bd5; color: #fff; cursor: pointer; font-size: 14px;
-  }
-  button.load:hover { background: #2f65b0; }
-  button.secondary { background: #333; color: #ddd; }
-  button.secondary:hover { background: #444; }
-  .btn-row { display: flex; gap: 10px; flex-wrap: wrap; }
-  video { width: 100%; margin-top: 16px; background: #000; border-radius: 6px; }
-  .status { margin-top: 8px; font-size: 12px; color: #888; min-height: 18px; }
-  .hint { font-size: 12px; color: #777; margin-top: 6px; }
-  .upload-row { margin-top: 22px; padding-top: 16px; border-top: 1px solid #2a2a2a; }
-  input[type=file] {
-    display: block; margin-top: 6px; font-size: 12px; color: #ccc;
+  :root {
+    --bg: #0a0c0f;
+    --bg-glow: radial-gradient(ellipse 900px 500px at 50% -10%, rgba(57, 226, 141, 0.08), transparent);
+    --surface: #12151b;
+    --surface-2: #1a1e26;
+    --border: #242a34;
+    --border-hover: #323a47;
+    --text: #e8ecf1;
+    --text-dim: #8a93a3;
+    --text-faint: #565f6d;
+    --accent: #39e28d;
+    --accent-strong: #2bc978;
+    --accent-dim: rgba(57, 226, 141, 0.12);
+    --warn: #f5a623;
+    --danger: #f1594a;
+    --danger-dim: rgba(241, 89, 74, 0.12);
+    --radius: 10px;
+    --radius-lg: 14px;
+    --font-display: 'Space Grotesk', sans-serif;
+    --font-body: 'Inter', sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
   }
 
-  .saved-section { max-width: 900px; margin: 30px auto 0; }
-  .saved-section h2 { font-size: 16px; color: #ccc; margin-bottom: 10px; }
-  .saved-empty { font-size: 12px; color: #666; }
-  .saved-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-  .saved-item {
+  * { box-sizing: border-box; }
+
+  body {
+    font-family: var(--font-body);
+    background: var(--bg-glow), var(--bg);
+    background-attachment: fixed;
+    color: var(--text);
+    margin: 0;
+    padding: 48px 20px 80px;
+    line-height: 1.5;
+    position: relative;
+  }
+
+  /* faint broadcast scanline texture */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    background-image: repeating-linear-gradient(
+      to bottom, rgba(255,255,255,0.015) 0px, rgba(255,255,255,0.015) 1px, transparent 1px, transparent 3px
+    );
+    z-index: 0;
+  }
+
+  a { color: var(--accent); }
+
+  ::selection { background: var(--accent-dim); color: var(--text); }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  .wrap { max-width: 760px; margin: 0 auto; position: relative; z-index: 1; }
+
+  /* ---------- header ---------- */
+  .topbar { text-align: center; margin-bottom: 36px; }
+
+  .brand {
+    display: inline-flex; align-items: center; gap: 10px;
+    font-family: var(--font-display); font-weight: 600; font-size: 22px;
+    letter-spacing: -0.01em;
+  }
+
+  .tally {
+    width: 9px; height: 9px; border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-dim);
+    animation: pulse 2.4s ease-in-out infinite;
+    flex-shrink: 0;
+  }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.35; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .tally { animation: none; }
+  }
+
+  .tagline {
+    margin: 8px 0 0; font-size: 13.5px; color: var(--text-dim);
+  }
+
+  /* ---------- segmented source switch ---------- */
+  .segmented {
+    position: relative;
+    display: grid; grid-template-columns: 1fr 1fr;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 999px;
+    padding: 4px; margin: 0 0 22px;
+  }
+
+  .seg-thumb {
+    position: absolute; top: 4px; left: 4px;
+    width: calc(50% - 4px); height: calc(100% - 8px);
+    background: var(--surface-2);
+    border: 1px solid var(--border-hover);
+    border-radius: 999px;
+    transition: transform 0.25s cubic-bezier(.4,0,.2,1);
+  }
+
+  .seg-btn {
+    position: relative; z-index: 1;
+    background: none; border: none; cursor: pointer;
+    padding: 10px 16px; font: 500 13.5px var(--font-body); color: var(--text-dim);
+    border-radius: 999px; transition: color 0.2s;
+  }
+
+  .seg-btn.active { color: var(--text); }
+
+  /* ---------- card ---------- */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 22px;
+  }
+
+  .panel { display: none; }
+  .panel.active { display: block; }
+
+  .field { margin-bottom: 14px; }
+
+  .field-label {
+    display: block; margin-bottom: 6px;
+    font: 500 11px var(--font-mono); text-transform: uppercase; letter-spacing: 0.06em;
+    color: var(--text-faint);
+  }
+
+  input[type=text] {
+    width: 100%; padding: 11px 12px; border-radius: var(--radius);
+    border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+    font: 13px var(--font-mono);
+    transition: border-color 0.15s;
+  }
+
+  input[type=text]::placeholder { color: var(--text-faint); }
+  input[type=text]:hover { border-color: var(--border-hover); }
+  input[type=text]:focus { border-color: var(--accent); outline: none; }
+
+  .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
+
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px;
+    border: 1px solid transparent; border-radius: var(--radius);
+    padding: 10px 16px; font: 500 13.5px var(--font-body); cursor: pointer;
+    transition: filter 0.15s, background 0.15s, border-color 0.15s;
+  }
+  .btn svg { width: 15px; height: 15px; flex-shrink: 0; }
+
+  .btn-primary { background: var(--accent); color: #06130c; }
+  .btn-primary:hover { filter: brightness(1.08); }
+
+  .btn-ghost { background: var(--surface-2); color: var(--text); border-color: var(--border); }
+  .btn-ghost:hover { border-color: var(--border-hover); }
+
+  .btn-sm { padding: 7px 12px; font-size: 12.5px; }
+
+  /* ---------- status line ---------- */
+  .status-line {
+    display: flex; align-items: center; gap: 8px;
+    margin-top: 14px; font: 12.5px var(--font-mono); color: var(--text-dim);
+    min-height: 18px;
+  }
+
+  .status-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-faint); flex-shrink: 0; }
+
+  .status-line[data-state="loading"] .status-dot { background: var(--warn); animation: pulse 1s ease-in-out infinite; }
+  .status-line[data-state="playing"] .status-dot { background: var(--accent); }
+  .status-line[data-state="error"] .status-dot { background: var(--danger); }
+  .status-line[data-state="error"] .status-text { color: var(--danger); }
+  .status-line[data-state="playing"] .status-text { color: var(--accent); }
+
+  /* ---------- player ---------- */
+  .player-frame {
+    margin-top: 16px; border-radius: var(--radius); overflow: hidden;
+    border: 1px solid var(--border); background: #000;
+    transition: border-color 0.2s;
+  }
+  .status-line[data-state="playing"] ~ .player-frame { border-color: rgba(57,226,141,0.35); }
+
+  video { width: 100%; display: block; background: #000; }
+
+  .hint {
+    display: flex; gap: 8px; align-items: flex-start;
+    font-size: 12px; color: var(--text-dim); margin-top: 10px; line-height: 1.45;
+  }
+  .hint svg { width: 14px; height: 14px; flex-shrink: 0; margin-top: 2px; color: var(--text-faint); }
+
+  /* ---------- divider ---------- */
+  .divider {
+    display: flex; align-items: center; gap: 12px;
+    margin: 22px 0; color: var(--text-faint); font: 500 11px var(--font-mono); text-transform: uppercase; letter-spacing: 0.06em;
+  }
+  .divider::before, .divider::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+
+  /* ---------- dropzone ---------- */
+  .dropzone {
+    display: flex; align-items: center; gap: 14px;
+    border: 1px dashed var(--border-hover); border-radius: var(--radius);
+    background: var(--surface-2); padding: 16px; cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .dropzone:hover { border-color: var(--accent); }
+  .dropzone.dragover { border-color: var(--accent); background: var(--accent-dim); }
+
+  .dropzone-icon {
+    width: 36px; height: 36px; border-radius: 8px; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--surface); border: 1px solid var(--border); color: var(--text-dim);
+  }
+  .dropzone-icon svg { width: 17px; height: 17px; }
+
+  .dropzone-text strong { display: block; font-size: 13.5px; font-weight: 600; }
+  .dropzone-text span { display: block; font-size: 12px; color: var(--text-dim); margin-top: 2px; }
+  .dropzone-filename {
+    margin-left: auto; font: 12px var(--font-mono); color: var(--accent);
+    max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex-shrink: 0;
+  }
+
+  /* ---------- saved streams ---------- */
+  .saved-section { margin-top: 40px; }
+
+  .saved-header {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 12px;
+  }
+  .saved-header h2 {
+    font: 600 14px var(--font-display); margin: 0; color: var(--text);
+  }
+
+  .saved-empty {
     display: flex; align-items: center; gap: 10px;
-    background: #1e1e1e; border: 1px solid #333; border-radius: 6px; padding: 8px 10px;
+    font-size: 12.5px; color: var(--text-faint);
+    border: 1px dashed var(--border); border-radius: var(--radius);
+    padding: 16px; background: var(--surface);
   }
-  .saved-badge {
-    font-size: 11px; padding: 2px 8px; border-radius: 10px; flex-shrink: 0;
-    background: #3a7bd5; color: #fff;
+  .saved-empty svg { width: 16px; height: 16px; flex-shrink: 0; }
+
+  .saved-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+
+  .saved-item {
+    display: flex; align-items: center; gap: 12px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 10px 12px;
   }
-  .saved-badge.dual { background: #7b3ad5; }
-  .saved-urls { flex: 1; min-width: 0; font-size: 12px; color: #ccc; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .saved-item button {
-    border: none; border-radius: 4px; padding: 6px 10px; font-size: 12px; cursor: pointer; flex-shrink: 0;
+
+  .saved-chip {
+    font: 500 10px var(--font-mono); text-transform: uppercase; letter-spacing: 0.04em;
+    padding: 3px 8px; border-radius: 999px; flex-shrink: 0;
+    background: var(--accent-dim); color: var(--accent);
   }
-  .saved-play { background: #2f9e44; color: #fff; }
-  .saved-play:hover { background: #268038; }
-  .saved-delete { background: #444; color: #ddd; }
-  .saved-delete:hover { background: #c92a2a; color: #fff; }
-  .saved-clear { margin-top: 10px; background: none; border: 1px solid #444; color: #999; padding: 6px 12px; border-radius: 4px; cursor: pointer; font-size: 12px; }
-  .saved-clear:hover { border-color: #c92a2a; color: #c92a2a; }
+  .saved-chip.dual { background: rgba(157, 122, 246, 0.14); color: #9d7af6; }
+
+  .saved-meta { flex: 1; min-width: 0; }
+  .saved-urls {
+    display: block; font: 12px var(--font-mono); color: var(--text);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .saved-time { display: block; font-size: 11px; color: var(--text-faint); margin-top: 2px; }
+
+  .icon-btn {
+    display: flex; align-items: center; justify-content: center;
+    width: 30px; height: 30px; border-radius: 7px; border: 1px solid var(--border);
+    background: var(--surface-2); color: var(--text-dim); cursor: pointer; flex-shrink: 0;
+    transition: color 0.15s, border-color 0.15s;
+  }
+  .icon-btn svg { width: 14px; height: 14px; }
+  .icon-btn:hover { border-color: var(--border-hover); color: var(--text); }
+  .icon-btn.play:hover { color: var(--accent); border-color: rgba(57,226,141,0.4); }
+  .icon-btn.delete:hover { color: var(--danger); border-color: rgba(241,89,74,0.4); }
+
+  @media (max-width: 480px) {
+    body { padding: 32px 14px 60px; }
+    .card { padding: 16px; }
+    .saved-urls { max-width: 46vw; }
+    .dropzone-filename { display: none; }
+  }
 </style>
 </head>
 <body>
 
-<h1>HLS Stream Player</h1>
+<div class="wrap">
 
-<div class="tabs">
-  <button class="tab-btn active" data-tab="single">Single URL (video+audio)</button>
-  <button class="tab-btn" data-tab="dual">Dual URL (video + audio separate)</button>
-</div>
+  <header class="topbar">
+    <div class="brand"><span class="tally" aria-hidden="true"></span> streamHLS</div>
+    <p class="tagline">Load, preview, save, and share HLS streams — right in your browser.</p>
+  </header>
 
-<div class="panel active" id="single">
-  <label>HLS URL (.m3u8 master or variant playlist)</label>
-  <input type="text" id="singleUrl" placeholder="https://.../index720highp/720highp.m3u8">
-  <div class="btn-row">
-    <button class="load" onclick="loadSingle()">Load & Play</button>
-    <button class="load secondary" onclick="downloadSingle()">Download .m3u8 (for VLC)</button>
+  <div class="segmented" role="tablist">
+    <div class="seg-thumb" id="segThumb" aria-hidden="true"></div>
+    <button class="seg-btn active" data-tab="single" role="tab" aria-selected="true">Single source</button>
+    <button class="seg-btn" data-tab="dual" role="tab" aria-selected="false">Dual source</button>
   </div>
-  <div class="status" id="singleStatus"></div>
-  <video id="singleVideo" controls playsinline></video>
 
-  <div class="upload-row">
-    <label>Or upload a local .m3u8 file and play it</label>
-    <input type="file" id="m3u8FileInput" accept=".m3u8,application/vnd.apple.mpegurl,audio/x-mpegurl">
-    <button class="load" style="margin-top:10px" onclick="loadUploadedFile()">Play Uploaded File</button>
+  <div class="panel active" id="single" role="tabpanel">
+    <div class="card">
+      <div class="field">
+        <label class="field-label" for="singleUrl">Stream URL</label>
+        <input type="text" id="singleUrl" placeholder="https://.../index720highp/720highp.m3u8">
+      </div>
+
+      <div class="actions">
+        <button class="btn btn-primary" onclick="loadSingle()">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M7 5v14l12-7L7 5z" fill="currentColor"/></svg>
+          Load & play
+        </button>
+        <button class="btn btn-ghost" onclick="downloadSingle()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4M5 19h14"/></svg>
+          Download .m3u8
+        </button>
+      </div>
+
+      <div class="status-line" id="singleStatus" data-state="idle">
+        <span class="status-dot"></span><span class="status-text">Idle — paste a URL and load it</span>
+      </div>
+
+      <div class="player-frame"><video id="singleVideo" controls playsinline></video></div>
+
+      <div class="divider">or</div>
+
+      <label class="dropzone" id="singleDropzone" for="m3u8FileInput">
+        <span class="dropzone-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4m0 0L7 9m5-5l5 5M5 20h14"/></svg>
+        </span>
+        <span class="dropzone-text">
+          <strong>Drop a .m3u8 file to play it</strong>
+          <span>or click to browse — nothing leaves your browser</span>
+        </span>
+        <span class="dropzone-filename" id="uploadFileName"></span>
+        <input type="file" id="m3u8FileInput" accept=".m3u8,application/vnd.apple.mpegurl,audio/x-mpegurl" hidden>
+      </label>
+    </div>
   </div>
-</div>
 
-<div class="panel" id="dual">
-  <label>Video-only HLS URL</label>
-  <input type="text" id="videoUrl" placeholder="https://.../index720highp/720highp.m3u8">
-  <label>Audio-only HLS URL</label>
-  <input type="text" id="audioUrl" placeholder="https://.../indexEnglish/English.m3u8">
-  <div class="btn-row">
-    <button class="load" onclick="loadDual()">Load & Play Together</button>
-    <button class="load secondary" onclick="downloadDual()">Download .m3u8 (for VLC)</button>
+  <div class="panel" id="dual" role="tabpanel">
+    <div class="card">
+      <div class="field">
+        <label class="field-label" for="videoUrl">Video-only URL</label>
+        <input type="text" id="videoUrl" placeholder="https://.../index720highp/720highp.m3u8">
+      </div>
+      <div class="field">
+        <label class="field-label" for="audioUrl">Audio-only URL</label>
+        <input type="text" id="audioUrl" placeholder="https://.../indexEnglish/English.m3u8">
+      </div>
+
+      <div class="actions">
+        <button class="btn btn-primary" onclick="loadDual()">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M7 5v14l12-7L7 5z" fill="currentColor"/></svg>
+          Load & play together
+        </button>
+        <button class="btn btn-ghost" onclick="downloadDual()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4M5 19h14"/></svg>
+          Download .m3u8
+        </button>
+      </div>
+
+      <div class="status-line" id="dualStatus" data-state="idle">
+        <span class="status-dot"></span><span class="status-text">Idle — paste both URLs and load them</span>
+      </div>
+
+      <div class="hint">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5m0 3h.01"/></svg>
+        <span>Video and audio play as two synced elements — drift is auto-corrected every second.</span>
+      </div>
+
+      <div class="player-frame"><video id="dualVideo" controls playsinline></video></div>
+      <audio id="dualAudio"></audio>
+    </div>
   </div>
-  <div class="status" id="dualStatus"></div>
-  <div class="hint">Video plays with sound muted from its own track; separate audio element is synced to it automatically.</div>
-  <video id="dualVideo" controls playsinline></video>
-  <audio id="dualAudio"></audio>
-</div>
 
-<div class="saved-section">
-  <h2>Saved Streams</h2>
-  <div id="savedEmpty" class="saved-empty">No saved streams yet. Load a stream to save it automatically.</div>
-  <ul id="savedList" class="saved-list"></ul>
-  <button id="savedClearBtn" class="saved-clear" type="button">Clear all saved streams</button>
+  <section class="saved-section">
+    <div class="saved-header">
+      <h2>Saved streams</h2>
+      <button id="savedClearBtn" class="btn btn-ghost btn-sm" type="button">Clear all</button>
+    </div>
+    <div id="savedEmpty" class="saved-empty">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9 12h6"/></svg>
+      No saved streams yet — streams you load are saved here automatically.
+    </div>
+    <ul id="savedList" class="saved-list"></ul>
+  </section>
+
 </div>
 
 <script>
-document.querySelectorAll('.tab-btn').forEach(btn => {
+const segThumb = document.getElementById('segThumb');
+
+document.querySelectorAll('.seg-btn').forEach((btn, i) => {
   btn.onclick = () => {
-    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.seg-btn').forEach(b => { b.classList.remove('active'); b.setAttribute('aria-selected', 'false'); });
     document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
     btn.classList.add('active');
+    btn.setAttribute('aria-selected', 'true');
     document.getElementById(btn.dataset.tab).classList.add('active');
+    segThumb.style.transform = `translateX(${i * 100}%)`;
     stopAll();
   };
 });
@@ -130,6 +419,11 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
 let singleHls = null, videoHls = null, audioHls = null;
 let syncInterval = null;
 let uploadedBlobUrl = null;
+
+function setStatus(el, state, text) {
+  el.dataset.state = state;
+  el.querySelector('.status-text').textContent = text;
+}
 
 function stopAll() {
   if (singleHls) { singleHls.destroy(); singleHls = null; }
@@ -183,7 +477,7 @@ function attach(url, mediaEl, statusEl) {
       hls.on(Hls.Events.MANIFEST_PARSED, () => resolve(hls));
       hls.on(Hls.Events.ERROR, (evt, data) => {
         if (data.fatal) {
-          statusEl.textContent = 'Error: ' + data.type + ' - ' + data.details;
+          setStatus(statusEl, 'error', 'Error: ' + data.type + ' - ' + data.details);
           hls.destroy();
           reject(data);
         }
@@ -192,11 +486,11 @@ function attach(url, mediaEl, statusEl) {
       mediaEl.src = url;
       mediaEl.addEventListener('loadedmetadata', () => resolve(null), { once: true });
       mediaEl.addEventListener('error', () => {
-        statusEl.textContent = 'Error loading stream.';
+        setStatus(statusEl, 'error', 'Error loading stream.');
         reject(mediaEl.error);
       }, { once: true });
     } else {
-      statusEl.textContent = 'HLS not supported in this browser.';
+      setStatus(statusEl, 'error', 'HLS not supported in this browser.');
       reject('unsupported');
     }
   });
@@ -206,13 +500,13 @@ async function loadSingle() {
   const url = document.getElementById('singleUrl').value.trim();
   const statusEl = document.getElementById('singleStatus');
   const videoEl = document.getElementById('singleVideo');
-  if (!url) { statusEl.textContent = 'Enter a URL first.'; return; }
+  if (!url) { setStatus(statusEl, 'error', 'Enter a URL first.'); return; }
   stopAll();
-  statusEl.textContent = 'Loading...';
+  setStatus(statusEl, 'loading', 'Loading...');
   try {
     singleHls = await attach(url, videoEl, statusEl);
     safePlay(videoEl);
-    statusEl.textContent = 'Playing.';
+    setStatus(statusEl, 'playing', 'Playing');
     saveStream({ type: 'single', url });
   } catch (e) {
     console.error(e);
@@ -225,9 +519,9 @@ async function loadDual() {
   const statusEl = document.getElementById('dualStatus');
   const videoEl = document.getElementById('dualVideo');
   const audioEl = document.getElementById('dualAudio');
-  if (!vUrl || !aUrl) { statusEl.textContent = 'Enter both URLs.'; return; }
+  if (!vUrl || !aUrl) { setStatus(statusEl, 'error', 'Enter both URLs.'); return; }
   stopAll();
-  statusEl.textContent = 'Loading...';
+  setStatus(statusEl, 'loading', 'Loading...');
   try {
     videoHls = await attach(vUrl, videoEl, statusEl);
     audioHls = await attach(aUrl, audioEl, statusEl);
@@ -251,7 +545,7 @@ async function loadDual() {
       }
     }, 1000);
 
-    statusEl.textContent = 'Playing video + audio in sync.';
+    setStatus(statusEl, 'playing', 'Playing video + audio in sync');
     saveStream({ type: 'dual', videoUrl: vUrl, audioUrl: aUrl });
   } catch (e) {
     console.error(e);
@@ -278,7 +572,7 @@ function safeUri(url) {
 function downloadSingle() {
   const url = document.getElementById('singleUrl').value.trim();
   const statusEl = document.getElementById('singleStatus');
-  if (!url) { statusEl.textContent = 'Enter a URL first.'; return; }
+  if (!url) { setStatus(statusEl, 'error', 'Enter a URL first.'); return; }
   const content = `#EXTM3U\n#EXT-X-VERSION:3\n\n${url}\n`;
   triggerDownload('stream.m3u8', content);
 }
@@ -287,35 +581,62 @@ function downloadDual() {
   const vUrl = document.getElementById('videoUrl').value.trim();
   const aUrl = document.getElementById('audioUrl').value.trim();
   const statusEl = document.getElementById('dualStatus');
-  if (!vUrl || !aUrl) { statusEl.textContent = 'Enter both URLs first.'; return; }
+  if (!vUrl || !aUrl) { setStatus(statusEl, 'error', 'Enter both URLs first.'); return; }
   const content = `#EXTM3U\n#EXT-X-VERSION:3\n\n` +
     `#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="Audio",DEFAULT=YES,AUTOSELECT=YES,URI="${safeUri(aUrl)}"\n\n` +
     `#EXT-X-STREAM-INF:BANDWIDTH=3000000,RESOLUTION=1280x720,CODECS="avc1.64001F,mp4a.40.2",AUDIO="audio"\n${vUrl}\n`;
   triggerDownload('stream.m3u8', content);
 }
 
-async function loadUploadedFile() {
-  const fileInput = document.getElementById('m3u8FileInput');
+async function loadUploadedFile(file) {
   const statusEl = document.getElementById('singleStatus');
   const videoEl = document.getElementById('singleVideo');
-  const file = fileInput.files[0];
-  if (!file) { statusEl.textContent = 'Choose a .m3u8 file first.'; return; }
+  const nameEl = document.getElementById('uploadFileName');
+  if (!file) return;
   stopAll();
-  statusEl.textContent = 'Loading uploaded file...';
+  setStatus(statusEl, 'loading', 'Loading uploaded file...');
   try {
     const text = await file.text();
     uploadedBlobUrl = URL.createObjectURL(new Blob([text], { type: 'application/vnd.apple.mpegurl' }));
     singleHls = await attach(uploadedBlobUrl, videoEl, statusEl);
     safePlay(videoEl);
-    statusEl.textContent = 'Playing uploaded file: ' + file.name;
+    setStatus(statusEl, 'playing', 'Playing ' + file.name);
+    nameEl.textContent = file.name;
   } catch (e) {
     console.error(e);
   }
 }
 
+const dropzone = document.getElementById('singleDropzone');
+const fileInput = document.getElementById('m3u8FileInput');
+
+fileInput.addEventListener('change', () => {
+  const file = fileInput.files[0];
+  if (file) loadUploadedFile(file);
+});
+
+['dragover', 'dragenter'].forEach(evt => {
+  dropzone.addEventListener(evt, e => { e.preventDefault(); dropzone.classList.add('dragover'); });
+});
+['dragleave', 'dragend'].forEach(evt => {
+  dropzone.addEventListener(evt, () => dropzone.classList.remove('dragover'));
+});
+dropzone.addEventListener('drop', e => {
+  e.preventDefault();
+  dropzone.classList.remove('dragover');
+  const file = e.dataTransfer.files[0];
+  if (file) loadUploadedFile(file);
+});
+
 function switchTab(tabName) {
-  document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tabName));
+  const i = tabName === 'dual' ? 1 : 0;
+  document.querySelectorAll('.seg-btn').forEach(b => {
+    const active = b.dataset.tab === tabName;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-selected', String(active));
+  });
   document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === tabName));
+  segThumb.style.transform = `translateX(${i * 100}%)`;
 }
 
 const STORAGE_KEY = 'hlsSavedStreams';
@@ -363,41 +684,66 @@ function truncate(str, max) {
   return str.length > max ? str.slice(0, max - 1) + '…' : str;
 }
 
+function timeAgo(ts) {
+  const s = Math.floor((Date.now() - ts) / 1000);
+  if (s < 60) return 'just now';
+  const m = Math.floor(s / 60);
+  if (m < 60) return m + 'm ago';
+  const h = Math.floor(m / 60);
+  if (h < 24) return h + 'h ago';
+  const d = Math.floor(h / 24);
+  return d + 'd ago';
+}
+
+const playIcon = '<svg viewBox="0 0 24 24" fill="none"><path d="M7 5v14l12-7L7 5z" fill="currentColor"/></svg>';
+const trashIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3m-8 0l1 13h8l1-13"/></svg>';
+
 function renderSavedStreams() {
   const list = loadSavedStreams();
   const listEl = document.getElementById('savedList');
   const emptyEl = document.getElementById('savedEmpty');
   listEl.textContent = '';
-  emptyEl.style.display = list.length ? 'none' : 'block';
+  emptyEl.style.display = list.length ? 'none' : 'flex';
 
   list.forEach(entry => {
     const li = document.createElement('li');
     li.className = 'saved-item';
 
-    const badge = document.createElement('span');
-    badge.className = 'saved-badge' + (entry.type === 'dual' ? ' dual' : '');
-    badge.textContent = entry.type === 'dual' ? 'DUAL' : 'SINGLE';
+    const chip = document.createElement('span');
+    chip.className = 'saved-chip' + (entry.type === 'dual' ? ' dual' : '');
+    chip.textContent = entry.type === 'dual' ? 'Dual' : 'Single';
+
+    const meta = document.createElement('div');
+    meta.className = 'saved-meta';
 
     const urls = document.createElement('span');
     urls.className = 'saved-urls';
     urls.title = entry.type === 'dual' ? `${entry.videoUrl}  |  ${entry.audioUrl}` : entry.url;
     urls.textContent = entry.type === 'dual'
-      ? `${truncate(entry.videoUrl, 45)}  +  ${truncate(entry.audioUrl, 45)}`
-      : truncate(entry.url, 90);
+      ? `${truncate(entry.videoUrl, 40)}  +  ${truncate(entry.audioUrl, 40)}`
+      : truncate(entry.url, 80);
+
+    const time = document.createElement('span');
+    time.className = 'saved-time';
+    time.textContent = timeAgo(entry.savedAt);
+
+    meta.append(urls, time);
 
     const playBtn = document.createElement('button');
-    playBtn.className = 'saved-play';
+    playBtn.className = 'icon-btn play';
     playBtn.type = 'button';
-    playBtn.textContent = 'Play';
+    playBtn.title = 'Play this stream';
+    playBtn.innerHTML = playIcon;
     playBtn.onclick = () => playSavedStream(entry);
 
     const delBtn = document.createElement('button');
-    delBtn.className = 'saved-delete';
+    delBtn.className = 'icon-btn delete';
     delBtn.type = 'button';
-    delBtn.textContent = 'Delete';
+    delBtn.title = 'Delete';
+    delBtn.innerHTML = trashIcon;
     delBtn.onclick = () => deleteStream(entry.id);
 
-    li.append(badge, urls, playBtn, delBtn);
+    li.append(chip, meta, playBtn, delBtn);
     listEl.appendChild(li);
   });
 }
